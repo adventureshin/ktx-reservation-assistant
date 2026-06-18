@@ -83,7 +83,10 @@ logger.info(f"Flask port: {settings.FLASK_PORT}")
 logger.info(f"Debug mode: {settings.FLASK_DEBUG}")
 logger.info(f"Log level: {settings.LOG_LEVEL}")
 logger.info(f"Redis: {settings.REDIS_HOST}:{settings.REDIS_PORT}/{settings.REDIS_DB}")
-logger.info(f"Search interval: {settings.KORAIL_SEARCH_INTERVAL}s")
+logger.info(
+    f"Search interval: mean={settings.KORAIL_SEARCH_INTERVAL}s, "
+    f"range={settings.KORAIL_SEARCH_INTERVAL_MIN}-{settings.KORAIL_SEARCH_INTERVAL_MAX}s"
+)
 logger.info(f"Payment timeout: {settings.PAYMENT_TIMEOUT_MINUTES}min")
 logger.info(f"Reminder interval: {settings.PAYMENT_REMINDER_INTERVAL_SECONDS}s")
 logger.info("="*60)

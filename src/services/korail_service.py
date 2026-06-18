@@ -1,4 +1,5 @@
 """Korail API service wrapper."""
+import random
 import time
 from typing import Optional, List
 from korail2 import (
@@ -20,6 +21,8 @@ class KorailService:
         self._korail_instance: Optional[K2MKorail] = None
         self._logged_in = False
         self._search_interval = settings.KORAIL_SEARCH_INTERVAL
+        self._search_interval_min = settings.KORAIL_SEARCH_INTERVAL_MIN
+        self._search_interval_max = settings.KORAIL_SEARCH_INTERVAL_MAX
         self._username: Optional[str] = None
         self._password: Optional[str] = None
         self._last_login_time: float = 0
@@ -84,6 +87,59 @@ class KorailService:
         if self._last_login_time and (time.time() - self._last_login_time) >= self._relogin_interval:
             logger.debug(f"🔄 Session older than {self._relogin_interval}s, proactive re-login")
             self._relogin()
+
+    def _next_search_delay(self, multiplier: float = 1.0) -> float:
+        """
+        Pick the next search delay from a truncated normal distribution.
+
+        The default distribution is centered at 3s and clipped to 2s-4s.
+        Values are rounded to milliseconds before sleeping.
+        """
+        min_delay = max(0.001, self._search_interval_min * multiplier)
+        max_delay = max(0.001, self._search_interval_max * multiplier)
+        if min_delay > max_delay:
+            min_delay, max_delay = max_delay, min_delay
+
+        mean = min(max(self._search_interval * multiplier, min_delay), max_delay)
+        stddev = max((max_delay - min_delay) / 6, 0.001)
+
+        delay = mean
+        for _ in range(20):
+            delay = random.normalvariate(mean, stddev)
+            if min_delay <= delay <= max_delay:
+                break
+
+        delay = min(max(delay, min_delay), max_delay)
+        return round(delay, 3)
+
+    def sleep_before_next_search(self, multiplier: float = 1.0) -> float:
+        """Sleep before the next Korail search and return the chosen delay."""
+        delay = self._next_search_delay(multiplier)
+        logger.debug(f"Sleeping {delay:.3f}s before next Korail search")
+        time.sleep(delay)
+        return delay
+
+    def log_no_available_seats(
+        self,
+        attempts: int,
+        dep_date: str,
+        src_locate: str,
+        dst_locate: str,
+        dep_time: str,
+        max_dep_time: str,
+        passenger_count: int,
+        train_count: int = 0,
+        reason: str = "no reservable trains",
+        seat_label: Optional[str] = None,
+    ) -> None:
+        """Log every checked request that did not find reservable seats."""
+        seat_text = f", seat={seat_label}" if seat_label else ""
+        logger.info(
+            "조회 요청 완료 - 예약 가능한 좌석 없음: "
+            f"attempt={attempts}{seat_text}, route={src_locate}->{dst_locate}, "
+            f"date={dep_date}, dep_time={dep_time}, max_dep_time={max_dep_time}, "
+            f"passengers={passenger_count}, trains_checked={train_count}, reason={reason}"
+        )
 
     def search_trains(
         self,
@@ -362,17 +418,29 @@ class KorailService:
             )
 
             if not trains:
+                self.log_no_available_seats(
+                    attempts,
+                    dep_date,
+                    src_locate,
+                    dst_locate,
+                    dep_time,
+                    max_dep_time,
+                    passenger_count,
+                    reason="search returned no reservable trains",
+                )
                 if is_summary:
                     logger.debug(f"📊 Attempt #{attempts}: no trains found, retrying...")
-                time.sleep(self._search_interval)
+                self.sleep_before_next_search()
                 continue
 
             # Try to reserve each train found (trains found = rare, always log)
+            duplicate_found = False
             for idx, train in enumerate(trains, 1):
                 logger.debug(f"🚂 Trying train {idx}/{len(trains)}")
                 reservation = self.reserve_train(train, option=reserve_option, passenger_count=passenger_count)
 
                 if reservation == "DUPLICATE":
+                    duplicate_found = True
                     # Duplicate reservation detected
                     if not duplicate_notified:
                         # First time - raise exception to notify user once
@@ -389,9 +457,21 @@ class KorailService:
                     logger.debug(f"Train {idx} failed (sold out or unavailable)")
 
             logger.debug(f"All {len(trains)} trains sold out in attempt #{attempts}")
+            if not duplicate_found:
+                self.log_no_available_seats(
+                    attempts,
+                    dep_date,
+                    src_locate,
+                    dst_locate,
+                    dep_time,
+                    max_dep_time,
+                    passenger_count,
+                    train_count=len(trains),
+                    reason="all found trains were sold out or unavailable",
+                )
 
             # Wait before next search
-            time.sleep(self._search_interval)
+            self.sleep_before_next_search()
 
     def _search_and_reserve_random(
         self,
@@ -432,12 +512,25 @@ class KorailService:
             )
 
             if not trains:
+                self.log_no_available_seats(
+                    attempts,
+                    dep_date,
+                    src_locate,
+                    dst_locate,
+                    dep_time,
+                    max_dep_time,
+                    passenger_count=1,
+                    reason="search returned no reservable trains",
+                    seat_label=f"{len(reservations) + 1}/{target_count}",
+                )
                 if is_summary:
                     logger.debug(f"📊 Attempt #{attempts}: no trains found, retrying...")
-                time.sleep(self._search_interval)
+                self.sleep_before_next_search()
                 continue
 
             # Try to reserve each train found (trains found = rare, always log)
+            duplicate_found = False
+            reserved_this_attempt = False
             for train in trains:
                 remaining = target_count - len(reservations)
                 logger.debug(
@@ -449,6 +542,7 @@ class KorailService:
                 reservation = self.reserve_train(train, option=reserve_option, passenger_count=1)
 
                 if reservation == "DUPLICATE":
+                    duplicate_found = True
                     # Duplicate reservation detected
                     if not duplicate_notified:
                         # First time - raise exception to notify user once
@@ -459,6 +553,7 @@ class KorailService:
                         # Already notified - just log and continue
                         logger.debug("Duplicate reservation still exists, continuing search...")
                 elif reservation:
+                    reserved_this_attempt = True
                     reservations.append(reservation)
                     current_count = len(reservations)
                     logger.info(
@@ -483,14 +578,27 @@ class KorailService:
 
                     # Add delay between individual reservations to avoid rate limit
                     # Use longer interval for safety
-                    time.sleep(self._search_interval * 1.5)
+                    self.sleep_before_next_search(multiplier=1.5)
                     break  # Found a train and reserved, restart search loop
 
                 else:
                     logger.debug("Reservation failed, continuing search...")
 
             # Wait before next search attempt
-            time.sleep(self._search_interval)
+            if not reserved_this_attempt and not duplicate_found:
+                self.log_no_available_seats(
+                    attempts,
+                    dep_date,
+                    src_locate,
+                    dst_locate,
+                    dep_time,
+                    max_dep_time,
+                    passenger_count=1,
+                    train_count=len(trains),
+                    reason="all found trains were sold out or unavailable",
+                    seat_label=f"{len(reservations) + 1}/{target_count}",
+                )
+            self.sleep_before_next_search()
 
         return reservations[0] if reservations else None
 

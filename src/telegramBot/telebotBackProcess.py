@@ -676,11 +676,22 @@ class BackgroundReservationProcess:
                     logger.debug(f"📊 Attempt #{attempts}: no trains found, retrying...")
             except Exception as e:
                 logger.error(f"❌ Search failed (attempt #{attempts}): {e}", exc_info=True)
-                time.sleep(self.korail._search_interval)
+                self.korail.sleep_before_next_search()
                 continue
 
             if not trains:
-                time.sleep(self.korail._search_interval)
+                self.korail.log_no_available_seats(
+                    attempts,
+                    self.dep_date,
+                    self.src_locate,
+                    self.dst_locate,
+                    self.dep_time,
+                    self.max_dep_time,
+                    passenger_count=1,
+                    reason="search returned no reservable trains",
+                    seat_label=str(seat_index + 1),
+                )
+                self.korail.sleep_before_next_search()
                 continue
 
             # Try to reserve (trains found = rare, always log)
@@ -729,7 +740,19 @@ class BackgroundReservationProcess:
                 time.sleep(10)  # Wait 10 seconds when duplicate found
             else:
                 logger.debug(f"All {len(trains)} trains sold out in attempt #{attempts}")
-                time.sleep(self.korail._search_interval)
+                self.korail.log_no_available_seats(
+                    attempts,
+                    self.dep_date,
+                    self.src_locate,
+                    self.dst_locate,
+                    self.dep_time,
+                    self.max_dep_time,
+                    passenger_count=1,
+                    train_count=len(trains),
+                    reason="all found trains were sold out or unavailable",
+                    seat_label=str(seat_index + 1),
+                )
+                self.korail.sleep_before_next_search()
 
     def _build_partial_reservation_message(self, seat_index: int, total_seats: int, reservation) -> str:
         """Build message for partial reservation success."""

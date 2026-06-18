@@ -56,7 +56,7 @@ FALLBACK_STATIONS = {
 
 
 class StationManager:
-    """Manages station data with Redis caching."""
+    """Manages station data with optional Redis caching."""
 
     _instance: Optional['StationManager'] = None
     _redis_client = None
@@ -71,6 +71,11 @@ class StationManager:
         """Initialize Redis client (lazy loading)."""
         try:
             from config.settings import settings
+            if not settings.STATION_REDIS_CACHE_ENABLED:
+                logger.debug("StationManager: Redis station cache disabled")
+                self._redis_client = None
+                return
+
             import redis
 
             self._redis_client = redis.Redis(
@@ -85,6 +90,12 @@ class StationManager:
             # Test connection
             self._redis_client.ping()
             logger.info("StationManager: Redis connected for station caching")
+        except ModuleNotFoundError as e:
+            if e.name == "redis":
+                logger.info("StationManager: redis package not installed; station cache disabled")
+            else:
+                logger.warning(f"StationManager: Redis cache dependency missing: {e}")
+            self._redis_client = None
         except Exception as e:
             logger.warning(f"StationManager: Redis connection failed: {e}")
             logger.warning("StationManager: Will operate without Redis caching")
@@ -190,11 +201,17 @@ class StationManager:
         Returns:
             Set of valid station names
         """
+        from config.settings import settings
+
         # Try Redis cache first (unless forced refresh)
         if not force_refresh:
             cached_stations = self._get_from_redis()
             if cached_stations:
                 return cached_stations
+
+        if not settings.STATION_API_REFRESH_ENABLED:
+            logger.debug("StationManager: station API refresh disabled, using fallback list")
+            return FALLBACK_STATIONS
 
         # Fetch from API
         logger.info("Fetching fresh station data...")

@@ -18,7 +18,9 @@ class Settings:
     # Korail Configuration
     KORAIL_ADMIN_USER_ID: Optional[str] = os.environ.get('USERID')
     KORAIL_ADMIN_PASSWORD: Optional[str] = os.environ.get('USERPW')
-    KORAIL_SEARCH_INTERVAL: int = int(os.environ.get('SEARCH_INTERVAL', '1'))  # seconds
+    KORAIL_SEARCH_INTERVAL: float = float(os.environ.get('SEARCH_INTERVAL', '3'))  # seconds
+    KORAIL_SEARCH_INTERVAL_MIN: float = float(os.environ.get('SEARCH_INTERVAL_MIN', '2'))  # seconds
+    KORAIL_SEARCH_INTERVAL_MAX: float = float(os.environ.get('SEARCH_INTERVAL_MAX', '4'))  # seconds
     KORAIL_STATION_LIST_URL: str = "http://www.letskorail.com/ebizprd/stationKtxList.do"
     KORAIL_PAYMENT_URL: str = "https://www.letskorail.com/ebizprd/EbizPrdTicketpr13500W_pr13510.do?"
 
@@ -61,6 +63,14 @@ class Settings:
     REDIS_SOCKET_CONNECT_TIMEOUT: int = 5
     REDIS_RETRY_ON_TIMEOUT: bool = True
     REDIS_MAX_CONNECTIONS: int = 50
+    STATION_REDIS_CACHE_ENABLED: bool = os.environ.get(
+        'STATION_REDIS_CACHE_ENABLED',
+        'True'
+    ).lower() in ('true', '1', 'yes')
+    STATION_API_REFRESH_ENABLED: bool = os.environ.get(
+        'STATION_API_REFRESH_ENABLED',
+        'True'
+    ).lower() in ('true', '1', 'yes')
 
     @classmethod
     def validate(cls) -> None:
