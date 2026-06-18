@@ -12,7 +12,7 @@ cd korail_KTX_macro_telegrambot
 # 의존성 설치 및 실행
 make setup       # 처음 한 번만 (pipenv 설치)
 make install     # 패키지 설치
-make run         # 실행
+make run         # Telegram 없이 코레일 예약 CLI 실행
 ```
 
 ## 참고
@@ -23,7 +23,7 @@ make run         # 실행
 ## 주의사항
 
 1. 귀경길 기차 예매를 하지 못한 안타까운 영혼들을 위해 만든 프로그램이므로, 개인용 목적이 아닌 상업적 목적등으로 이용하는 것을 엄중히 금합니다.
-2. 본 프로그램을 사용할 경우, 기본으로 설정된 1초에 1번 조회 요청에 대한 설정 값 이상으로 빠르게 설정하지 마십시오. 코레일 서버에 무리가 갈 뿐 아니라, 단위 시간내에 보다 빠른 값으로 조회를 요청할 경우, 계정이 정지될 수 있습니다.
+2. 본 프로그램을 사용할 경우, 기본으로 설정된 평균 3초(2~4초 범위 정규분포) 조회 요청보다 빠르게 설정하지 마십시오. 코레일 서버에 무리가 갈 뿐 아니라, 단위 시간내에 보다 빠른 값으로 조회를 요청할 경우, 계정이 정지될 수 있습니다.
 3. 본 프로그램은 2026-04-08일 기준으로 정상 동작하지만, 사이트의 구성이나 변수명 변경등에 따라 언제든 동작하지 않을 수 있습니다.
 
 ## 설정법
@@ -46,7 +46,7 @@ mise install
 
 # 4. 의존성 설치 및 실행
 pipenv install
-pipenv run python src/app.py
+make run
 ```
 
 **mise 환경변수 로딩 순서:**
@@ -66,23 +66,46 @@ export BOTTOKEN=your_telegram_bot_token
 make install       # pipenv install 실행
 
 # 4. 실행
-make run           # 애플리케이션 실행
+make run           # 코레일 예약 CLI 실행
+make run-telegram  # 기존 텔레그램 봇 서버 실행
 
 # 또는 쉘에 진입하여 실행
 make shell         # pipenv shell 실행
-python src/app.py
+python src/cli_reserve.py
 ```
 
 **사용 가능한 명령어:**
 - `make help` - 사용 가능한 명령어 목록 확인
 - `make setup` - 개발 환경 설정
 - `make install` - 의존성 설치
-- `make run` - 애플리케이션 실행
+- `make run` - Telegram 없이 코레일 예약 CLI 실행
+- `make run-telegram` - 기존 Telegram Bot Flask 애플리케이션 실행
 - `make shell` - pipenv shell 진입
 - `make test` - 전체 테스트 실행
 - `make test-api` - API 엔드포인트 테스트만 실행
 - `make test-logic` - Korail 로직 테스트만 실행
 - `make requirements` - requirements.txt 생성
+
+### Telegram 없이 예약만 실행
+
+`make run`은 더 이상 텔레그램 봇 서버를 띄우지 않고, 코레일 예약 CLI를 실행합니다.
+필수 값이 없으면 터미널에서 물어보고, `.env` 또는 CLI 인자로도 지정할 수 있습니다.
+좌석이 나오면 예약까지 생성하고, 결제는 출력된 코레일 링크에서 직접 완료해야 합니다.
+
+```bash
+# 대화형 입력
+make run
+
+# CLI 인자로 실행
+make run ARGS="--dep-date 20260620 --src 서울 --dst 부산 --dep-time 0900"
+
+# 환경변수로 실행
+KORAIL_DEP_DATE=20260620 \
+KORAIL_SRC=서울 \
+KORAIL_DST=부산 \
+KORAIL_DEP_TIME=0900 \
+make run
+```
 
 ### Docker 배포
 

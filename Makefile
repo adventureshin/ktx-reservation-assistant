@@ -13,7 +13,11 @@ install:		## Install dependencies with pipenv
 	pipenv install
 
 .PHONY: run
-run:			## Run the application locally
+run:			## Run Korail reservation CLI without Telegram
+	pipenv run python src/cli_reserve.py $(ARGS)
+
+.PHONY: run-telegram
+run-telegram:	## Run the Telegram bot Flask application
 	pipenv run python src/app.py
 
 .PHONY: shell
